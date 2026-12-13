@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Valyuta kalkulyatori — Markaziy bank kurslari</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar with Prominent Rate Date -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M14.8 9a2.8 2.8 0 0 0-2.8-2H10.5a2 2 0 0 0 0 4h3a2 2 0 0 1 0 4H10.5a2.8 2.8 0 0 1-2.8-2"></path>
+              <path d="M12 5.5v13"></path>
+            </svg>
+          </div>
+          <div>
+            <h1 class="brand-title">Valyuta kalkulyatori</h1>
+            <p class="brand-subtitle">O‘zbekiston Markaziy banki rasmiy kurslari</p>
+          </div>
+        </div>
+
+        <div class="date-controls">
+          <div id="rate-date-badge" class="date-badge" role="status" aria-live="polite">
+            <svg class="date-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+              <line x1="16" y1="2" x2="16" y2="6"></line>
+              <line x1="8" y1="2" x2="8" y2="6"></line>
+              <line x1="3" y1="10" x2="21" y2="10"></line>
+            </svg>
+            <span class="date-label">Kurs sanasi:</span>
+            <strong id="rate-date-value">Yuklanmoqda...</strong>
+          </div>
+
+          <div class="date-actions">
+            <label class="date-picker-wrap" title="Boshqa sanadagi kursni ko‘rish">
+              <span class="sr-only">Sana tanlash</span>
+              <input type="date" id="date-picker" class="date-picker" aria-label="Kurs sanasini tanlash">
+            </label>
+            <button type="button" id="refresh-btn" class="icon-btn" title="Kurslarni yangilash" aria-label="Kurslarni yangilash">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="23 4 23 10 17 10"></polyline>
+                <polyline points="1 20 1 14 7 14"></polyline>
+                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+              </svg>
+              <span class="btn-text">Yangilash</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Status Banners (Loading / Error) -->
+      <div id="loading-banner" class="status-banner status-loading" role="status" aria-live="polite" hidden>
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Markaziy bank API’sidan kurslar yuklanmoqda...</span>
+      </div>
+
+      <div id="error-banner" class="status-banner status-error" role="alert" hidden>
+        <div class="status-error-content">
+          <svg class="status-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="12" y1="8" x2="12" y2="12"></line>
+            <line x1="12" y1="16" x2="12.01" y2="16"></line>
+          </svg>
+          <div>
+            <strong id="error-title">Ma’lumotlarni yuklab bo‘lmadi</strong>
+            <p id="error-message">Internet aloqasini tekshirib, qayta urinib ko‘ring.</p>
+          </div>
+        </div>
+        <button type="button" id="retry-btn" class="retry-btn">Qayta urinish</button>
+      </div>
+
+      <div class="layout-grid">
+        <!-- Converter Card -->
+        <section class="card converter-card" aria-labelledby="converter-heading">
+          <div class="card-header">
+            <h2 id="converter-heading" class="card-title">Tezkor konvertatsiya</h2>
+            <span id="api-source-pill" class="source-pill">cbu.uz</span>
+          </div>
+
+          <!-- From Field -->
+          <div class="currency-box" id="from-box">
+            <div class="box-top">
+              <label for="from-amount" class="box-label">Miqdor</label>
+              <div class="quick-currencies" role="group" aria-label="Asosiy boshlang‘ich valyutalar">
+                <button type="button" class="chip-btn" data-target="from" data-ccy="USD">USD</button>
+                <button type="button" class="chip-btn" data-target="from" data-ccy="EUR">EUR</button>
+                <button type="button" class="chip-btn" data-target="from" data-ccy="RUB">RUB</button>
+                <button type="button" class="chip-btn" data-target="from" data-ccy="UZS">UZS</button>
+              </div>
+            </div>
+
+            <div class="input-row">
+              <div class="select-wrap">
+                <select id="from-currency" class="currency-select" aria-label="Boshlang‘ich valyuta"></select>
+              </div>
+              <input
+                type="text"
+                id="from-amount"
+                class="amount-input"
+                inputmode="decimal"
+                autocomplete="off"
+                placeholder="0"
+                value="100"
+                aria-label="Boshlang‘ich summa"
+              >
+            </div>
+            <div class="box-meta">
+              <span id="from-name" class="currency-fullname">AQSH dollari</span>
+              <div class="preset-amounts" role="group" aria-label="Tezkor summalar">
+                <button type="button" class="preset-btn" data-amount="1">1</button>
+                <button type="button" class="preset-btn" data-amount="10">10</button>
+                <button type="button" class="preset-btn" data-amount="100">100</button>
+                <button type="button" class="preset-btn" data-amount="1000">1 000</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Swap Row -->
+          <div class="swap-divider">
+            <button type="button" id="swap-btn" class="swap-btn" title="Valyutalarni almashtirish" aria-label="Valyutalarni almashtirish">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="17 1 21 5 17 9"></polyline>
+                <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+                <polyline points="7 23 3 19 7 15"></polyline>
+                <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+              </svg>
+            </button>
+          </div>
+
+          <!-- To Field -->
+          <div class="currency-box" id="to-box">
+            <div class="box-top">
+              <label for="to-amount" class="box-label">Natija</label>
+              <div class="quick-currencies" role="group" aria-label="Asosiy maqsad valyutalar">
+                <button type="button" class="chip-btn" data-target="to" data-ccy="UZS">UZS</button>
+                <button type="button" class="chip-btn" data-target="to" data-ccy="USD">USD</button>
+                <button type="button" class="chip-btn" data-target="to" data-ccy="EUR">EUR</button>
+                <button type="button" class="chip-btn" data-target="to" data-ccy="RUB">RUB</button>
+              </div>
+            </div>
+
+            <div class="input-row">
+              <div class="select-wrap">
+                <select id="to-currency" class="currency-select" aria-label="Maqsad valyuta"></select>
+              </div>
+              <input
+                type="text"
+                id="to-amount"
+                class="amount-input amount-output"
+                inputmode="decimal"
+                autocomplete="off"
+                placeholder="0"
+                aria-label="Hisoblangan summa"
+              >
+            </div>
+            <div class="box-meta">
+              <span id="to-name" class="currency-fullname">O‘zbekiston so‘mi</span>
+              <button type="button" id="copy-btn" class="copy-btn" title="Natijani nusxalash">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span id="copy-text">Nusxalash</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Exact Conversion Rate Summary -->
+          <div class="rate-summary" id="rate-summary">
+            <div class="rate-summary-main">
+              <span id="unit-rate-text">—</span>
+              <span id="reverse-rate-text" class="rate-reverse">—</span>
+            </div>
+            <p id="nominal-note" class="nominal-note" hidden></p>
+          </div>
+        </section>
+
+        <!-- Rates Board -->
+        <section class="card rates-card" aria-labelledby="rates-heading">
+          <div class="card-header">
+            <h2 id="rates-heading" class="card-title">Asosiy kurslar</h2>
+            <span class="rates-hint">Tanlash uchun bosing</span>
+          </div>
+
+          <div id="featured-rates" class="featured-rates">
+            <div class="rate-skeleton"></div>
+            <div class="rate-skeleton"></div>
+            <div class="rate-skeleton"></div>
+          </div>
+
+          <div class="all-rates-section">
+            <div class="all-rates-header">
+              <h3 class="subsection-title">Barcha valyutalar</h3>
+              <span id="currency-count" class="count-badge">0</span>
+            </div>
+            <div class="search-wrap">
+              <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input type="search" id="currency-search" class="search-input" placeholder="Valyuta kodi yoki nomi (masalan: JPY, Yuan)..." aria-label="Valyuta qidirish">
+            </div>
+            <div id="rates-list" class="rates-list" role="list"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <p>Ma’lumotlar manbai: <a href="https://cbu.uz/uz/arkhiv-kursov-valyut/" target="_blank" rel="noopener noreferrer">O‘zbekiston Respublikasi Markaziy banki (cbu.uz)</a></p>
+    </footer>
+  </div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
