@@ -515,3 +515,74 @@ test('supabase signUp sends full_name metadata and profiles read/update works', 
   assert.equal(patchCall.init.headers.Authorization, 'Bearer jwt-user-1');
   assert.deepEqual(JSON.parse(patchCall.init.body), { full_name: 'Vali Aliyev' });
 });
+
+test('vercel serverless handlers (api/rates.js and api/config.js) work standalone', async () => {
+  const handleRates = require('../api/rates.js');
+  const handleConfig = require('../api/config.js');
+  const fs = require('node:fs');
+  const path = require('node:path');
+
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'vercel.json'), 'utf8'));
+  assert.equal(vercelCfg.framework, null);
+  assert.ok(vercelCfg.functions['api/*.js']);
+
+  function createMockRes() {
+    const headers = {};
+    let body = '';
+    return {
+      statusCode: 0,
+      headers,
+      setHeader(k, v) {
+        headers[k.toLowerCase()] = v;
+      },
+      end(chunk) {
+        body += chunk || '';
+      },
+      getBody() {
+        return JSON.parse(body);
+      }
+    };
+  }
+
+  // api/config.js
+  const cfgRes = createMockRes();
+  handleConfig(
+    { method: 'GET', url: '/api/config' },
+    cfgRes,
+    {
+      env: {
+        SUPABASE_URL: 'https://vercel-proj.supabase.co',
+        SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_vercel'
+      }
+    }
+  );
+  assert.equal(cfgRes.statusCode, 200);
+  assert.deepEqual(cfgRes.getBody(), {
+    supabaseUrl: 'https://vercel-proj.supabase.co',
+    supabaseAnonKey: 'sb_publishable_vercel',
+    calculationsTable: 'calculations',
+    profilesTable: 'profiles'
+  });
+
+  // api/rates.js with Vercel-style req.query.date
+  let requestedUrl = '';
+  const ratesRes = createMockRes();
+  await handleRates(
+    { method: 'GET', url: '/api/rates?date=2026-12-19', query: { date: '2026-12-19' } },
+    ratesRes,
+    {
+      fetchRates: async (url) => {
+        requestedUrl = url;
+        return SAMPLE_CBU_PAYLOAD;
+      }
+    }
+  );
+  assert.equal(ratesRes.statusCode, 200);
+  assert.equal(requestedUrl, 'https://cbu.uz/uz/arkhiv-kursov-valyut/json/all/2026-12-19/');
+  assert.equal(ratesRes.getBody().length, 4);
+
+  // Method not allowed
+  const postRes = createMockRes();
+  await handleRates({ method: 'POST', url: '/api/rates' }, postRes);
+  assert.equal(postRes.statusCode, 405);
+});

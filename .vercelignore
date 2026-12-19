@@ -1,0 +1,8 @@
+.env
+.env.local
+.env.*.local
+.git
+.vercel
+tests
+node_modules
+*.log
