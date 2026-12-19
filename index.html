@@ -59,6 +59,95 @@
     </header>
 
     <main class="main-content">
+      <!-- Auth Panel (Login / Sign Up / Current User + Profile Menu) -->
+      <section class="card auth-card" aria-labelledby="auth-heading">
+        <div class="auth-header">
+          <div class="auth-title-wrap">
+            <h2 id="auth-heading" class="auth-title">Shaxsiy kabinet</h2>
+            <p class="auth-subtitle">Hisob-kitoblaringizni saqlash va ko‘rish uchun kiring</p>
+          </div>
+          <div id="auth-tabs" class="auth-tabs" role="tablist" aria-label="Autentifikatsiya rejimi">
+            <button type="button" id="auth-tab-login" class="auth-tab is-active" role="tab" aria-selected="true">Kirish</button>
+            <button type="button" id="auth-tab-signup" class="auth-tab" role="tab" aria-selected="false">Ro‘yxatdan o‘tish</button>
+          </div>
+        </div>
+
+        <form id="auth-form" class="auth-form" novalidate>
+          <div id="auth-inputs" class="auth-inputs">
+            <div id="auth-fullname-wrap" class="auth-fullname-wrap" hidden>
+              <label class="sr-only" for="auth-fullname">Ism (Full Name)</label>
+              <input
+                type="text"
+                id="auth-fullname"
+                class="auth-input"
+                placeholder="Ismingiz (Full Name)"
+                autocomplete="name"
+              >
+            </div>
+            <label class="sr-only" for="auth-email">Email</label>
+            <input
+              type="email"
+              id="auth-email"
+              class="auth-input"
+              placeholder="Email manzilingiz"
+              autocomplete="email"
+              required
+            >
+            <label class="sr-only" for="auth-password">Parol</label>
+            <input
+              type="password"
+              id="auth-password"
+              class="auth-input"
+              placeholder="Parol (kamida 6 belgi)"
+              autocomplete="current-password"
+              minlength="6"
+              required
+            >
+          </div>
+          <div class="auth-buttons">
+            <button type="submit" id="auth-submit-btn" class="auth-btn auth-btn-primary">Kirish</button>
+          </div>
+        </form>
+
+        <div id="auth-user-bar" class="auth-user-bar" hidden>
+          <div class="auth-user-info">
+            <span class="user-status-dot" aria-hidden="true"></span>
+            <span class="auth-user-label">Foydalanuvchi:</span>
+            <strong id="auth-user-display" class="auth-user-email"></strong>
+          </div>
+          <div class="auth-user-actions">
+            <button type="button" id="profile-toggle-btn" class="auth-btn auth-btn-secondary" aria-expanded="false" aria-controls="profile-menu">Profil</button>
+            <button type="button" id="logout-btn" class="auth-btn auth-btn-outline">Chiqish</button>
+          </div>
+        </div>
+
+        <div id="profile-menu" class="profile-menu" hidden>
+          <div class="profile-menu-header">
+            <div>
+              <h3 class="profile-menu-title">Profil sozlamalari</h3>
+              <p class="profile-menu-email">Email: <strong id="profile-email-text"></strong></p>
+            </div>
+          </div>
+          <form id="profile-form" class="profile-form" novalidate>
+            <label for="profile-fullname-input" class="profile-label">Ism (Full Name)</label>
+            <div class="profile-input-row">
+              <input
+                type="text"
+                id="profile-fullname-input"
+                class="auth-input"
+                placeholder="Ismingizni kiriting"
+                autocomplete="name"
+                required
+              >
+              <button type="submit" id="save-profile-btn" class="auth-btn auth-btn-primary">Ismni yangilash</button>
+            </div>
+          </form>
+          <div id="profile-feedback" class="save-feedback" role="status" aria-live="polite" hidden></div>
+        </div>
+
+        <div id="auth-feedback" class="save-feedback" role="status" aria-live="polite" hidden></div>
+      </section>
+
       <!-- Status Banners (Loading / Error) -->
       <div id="loading-banner" class="status-banner status-loading" role="status" aria-live="polite" hidden>
         <span class="spinner" aria-hidden="true"></span>
@@ -126,64 +215,38 @@
             </div>
           </div>
 
-          <!-- Swap Row -->
-          <div class="swap-divider">
-            <button type="button" id="swap-btn" class="swap-btn" title="Valyutalarni almashtirish" aria-label="Valyutalarni almashtirish">
+          <!-- Swap / Multi-result Header -->
+          <div class="results-header">
+            <h3 class="results-title">4 ta valyutadagi natija</h3>
+            <span id="source-unit-note" class="results-subtitle">USD → USD, EUR, RUB, UZS</span>
+          </div>
+
+          <!-- Simultaneous 4-Currency Results Grid -->
+          <div id="multi-results-grid" class="multi-results-grid" aria-live="polite">
+            <div class="result-skeleton"></div>
+            <div class="result-skeleton"></div>
+            <div class="result-skeleton"></div>
+            <div class="result-skeleton"></div>
+          </div>
+
+          <!-- Nominal Breakdown Note -->
+          <div class="rate-summary" id="rate-summary" hidden>
+            <p id="nominal-note" class="nominal-note"></p>
+          </div>
+
+          <!-- Save to Supabase Action -->
+          <div class="save-actions">
+            <button type="button" id="save-btn" class="save-btn" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="17 1 21 5 17 9"></polyline>
-                <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
-                <polyline points="7 23 3 19 7 15"></polyline>
-                <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+                <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+                <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+                <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
               </svg>
+              <span id="save-btn-text">Bazaga saqlash</span>
             </button>
           </div>
 
-          <!-- To Field -->
-          <div class="currency-box" id="to-box">
-            <div class="box-top">
-              <label for="to-amount" class="box-label">Natija</label>
-              <div class="quick-currencies" role="group" aria-label="Asosiy maqsad valyutalar">
-                <button type="button" class="chip-btn" data-target="to" data-ccy="UZS">UZS</button>
-                <button type="button" class="chip-btn" data-target="to" data-ccy="USD">USD</button>
-                <button type="button" class="chip-btn" data-target="to" data-ccy="EUR">EUR</button>
-                <button type="button" class="chip-btn" data-target="to" data-ccy="RUB">RUB</button>
-              </div>
-            </div>
-
-            <div class="input-row">
-              <div class="select-wrap">
-                <select id="to-currency" class="currency-select" aria-label="Maqsad valyuta"></select>
-              </div>
-              <input
-                type="text"
-                id="to-amount"
-                class="amount-input amount-output"
-                inputmode="decimal"
-                autocomplete="off"
-                placeholder="0"
-                aria-label="Hisoblangan summa"
-              >
-            </div>
-            <div class="box-meta">
-              <span id="to-name" class="currency-fullname">O‘zbekiston so‘mi</span>
-              <button type="button" id="copy-btn" class="copy-btn" title="Natijani nusxalash">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                </svg>
-                <span id="copy-text">Nusxalash</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Exact Conversion Rate Summary -->
-          <div class="rate-summary" id="rate-summary">
-            <div class="rate-summary-main">
-              <span id="unit-rate-text">—</span>
-              <span id="reverse-rate-text" class="rate-reverse">—</span>
-            </div>
-            <p id="nominal-note" class="nominal-note" hidden></p>
-          </div>
+          <div id="save-feedback" class="save-feedback" role="status" aria-live="polite" hidden></div>
         </section>
 
         <!-- Rates Board -->
@@ -215,6 +278,41 @@
           </div>
         </section>
       </div>
+
+      <!-- Saved Calculations Section -->
+      <section id="saved-section" class="card saved-card" aria-labelledby="saved-heading">
+        <div class="card-header">
+          <div class="saved-title-group">
+            <h2 id="saved-heading" class="card-title">Saqlangan hisob-kitoblarim</h2>
+            <span id="saved-count" class="count-badge">0</span>
+          </div>
+          <button type="button" id="refresh-saved-btn" class="icon-btn" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+            <span class="btn-text">Yangilash</span>
+          </button>
+        </div>
+
+        <p id="saved-guest-note" class="saved-empty">
+          Saqlangan hisob-kitoblaringizni ko‘rish uchun yuqoridan tizimga kiring.
+        </p>
+
+        <div id="saved-loading" class="saved-loading" hidden>
+          <span class="spinner" aria-hidden="true"></span>
+          <span>Hisob-kitoblar yuklanmoqda...</span>
+        </div>
+
+        <div id="saved-error" class="save-feedback is-error" role="alert" hidden></div>
+
+        <p id="saved-empty" class="saved-empty" hidden>
+          Hozircha saqlangan hisob-kitoblar yo‘q. Yuqoridagi kalkulyatorda «Bazaga saqlash» tugmasini bosing.
+        </p>
+
+        <div id="saved-list" class="saved-list" role="list" hidden></div>
+      </section>
     </main>
 
     <footer class="footer">

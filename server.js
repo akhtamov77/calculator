@@ -4,10 +4,67 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { URL } = require('node:url');
 
+const ROOT_DIR = __dirname;
+
+/**
+ * Parse KEY=VALUE pairs from .env file content without external dependencies.
+ */
+function parseEnvContent(content) {
+  const parsed = {};
+  const lines = String(content || '').split(/\r?\n/);
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    const cleanLine = trimmed.startsWith('export ') ? trimmed.slice(7).trim() : trimmed;
+    const eqIdx = cleanLine.indexOf('=');
+    if (eqIdx <= 0) continue;
+
+    const key = cleanLine.slice(0, eqIdx).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) continue;
+
+    let value = cleanLine.slice(eqIdx + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"') && value.length >= 2) ||
+      (value.startsWith("'") && value.endsWith("'") && value.length >= 2)
+    ) {
+      value = value.slice(1, -1);
+    } else {
+      const commentIdx = value.indexOf(' #');
+      if (commentIdx !== -1) {
+        value = value.slice(0, commentIdx).trim();
+      }
+    }
+
+    parsed[key] = value;
+  }
+
+  return parsed;
+}
+
+/**
+ * Load environment variables from a .env file into targetEnv if not already set.
+ */
+function loadEnvFile(envPath = path.join(ROOT_DIR, '.env'), targetEnv = process.env) {
+  if (!fs.existsSync(envPath)) {
+    return {};
+  }
+  const content = fs.readFileSync(envPath, 'utf8');
+  const parsed = parseEnvContent(content);
+  for (const [key, value] of Object.entries(parsed)) {
+    if (targetEnv[key] === undefined) {
+      targetEnv[key] = value;
+    }
+  }
+  return parsed;
+}
+
+loadEnvFile();
+
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '127.0.0.1';
 const CBU_BASE_URL = 'https://cbu.uz/uz/arkhiv-kursov-valyut/json/';
-const ROOT_DIR = __dirname;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -103,6 +160,12 @@ function serveStatic(reqPath, res, method = 'GET') {
   }
 
   const safePath = decodedPath === '/' ? '/index.html' : decodedPath;
+  const segments = safePath.split('/').filter(Boolean);
+  if (segments.some((seg) => seg.startsWith('.'))) {
+    sendJson(res, 403, { error: 'Forbidden' });
+    return;
+  }
+
   const resolved = path.resolve(ROOT_DIR, `.${safePath}`);
 
   if (!resolved.startsWith(ROOT_DIR + path.sep) && resolved !== path.join(ROOT_DIR, 'index.html')) {
@@ -130,9 +193,20 @@ function serveStatic(reqPath, res, method = 'GET') {
 
 function createServer(options = {}) {
   const ratesFetcher = options.fetchRates || fetchCbuRates;
+  const env = options.env || process.env;
 
   return http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+
+    if (req.method === 'GET' && reqUrl.pathname === '/api/config') {
+      sendJson(res, 200, {
+        supabaseUrl: String(env.SUPABASE_URL || '').trim(),
+        supabaseAnonKey: String(env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY || '').trim(),
+        calculationsTable: String(env.SUPABASE_CALCULATIONS_TABLE || 'calculations').trim(),
+        profilesTable: String(env.SUPABASE_PROFILES_TABLE || 'profiles').trim()
+      });
+      return;
+    }
 
     if (req.method === 'GET' && reqUrl.pathname === '/api/rates') {
       const dateParam = reqUrl.searchParams.get('date');
@@ -176,5 +250,7 @@ if (require.main === module) {
 module.exports = {
   buildCbuUrl,
   createServer,
-  fetchCbuRates
+  fetchCbuRates,
+  loadEnvFile,
+  parseEnvContent
 };

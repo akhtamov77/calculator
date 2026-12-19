@@ -80,6 +80,26 @@ export function convertCurrency(amount, fromCode, toCode, currencies) {
 }
 
 /**
+ * Convert an amount from one currency into a list of target currencies.
+ */
+export function convertToCurrencies(amount, fromCode, targetCodes, currencies) {
+  return targetCodes.map((toCode) => {
+    const target = currencies.get(toCode);
+    const converted = convertCurrency(amount, fromCode, toCode, currencies);
+    const unitRate = convertCurrency(1, fromCode, toCode, currencies);
+    return {
+      code: toCode,
+      nameUz: target ? target.nameUz : toCode,
+      nominal: target ? target.nominal : 1,
+      rate: target ? target.rate : null,
+      amount: converted,
+      unitRate,
+      isSource: fromCode === toCode
+    };
+  });
+}
+
+/**
  * Parse a user-entered decimal string allowing spaces and commas.
  */
 export function parseAmountInput(rawValue) {

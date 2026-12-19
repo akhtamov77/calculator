@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 
-const { buildCbuUrl, createServer } = require('../server.js');
+const { buildCbuUrl, createServer, parseEnvContent } = require('../server.js');
 
 const SAMPLE_CBU_PAYLOAD = [
   {
@@ -94,6 +94,19 @@ test('converter module normalizes rates and respects Rate & Nominal', async () =
   assert.equal(converter.convertCurrency(10, 'JPY', 'UZS', normalized.currencies), 832);
   // Nominal = 10 currency (JPY -> USD)
   assert.equal(converter.convertCurrency(1000, 'JPY', 'USD', normalized.currencies), 6.5);
+
+  // Convert 1 currency into all 4 target currencies at once
+  const multi = converter.convertToCurrencies(100, 'USD', converter.PRIMARY_CURRENCIES, normalized.currencies);
+  assert.equal(multi.length, 4);
+  assert.deepEqual(
+    multi.map((item) => [item.code, Number(item.amount.toFixed(4)), item.isSource]),
+    [
+      ['USD', 100, true],
+      ['EUR', 95.2381, false],
+      ['RUB', 10000, false],
+      ['UZS', 1280000, false]
+    ]
+  );
 });
 
 test('converter module parses and formats inputs cleanly', async () => {
@@ -123,9 +136,31 @@ test('buildCbuUrl validates dates correctly', () => {
   assert.equal(buildCbuUrl('../../etc/passwd'), null);
 });
 
-test('server serves static files and proxies /api/rates', async () => {
+test('parseEnvContent parses .env entries and ignores comments', () => {
+  const parsed = parseEnvContent(`
+# Comment line
+PORT=3000
+SUPABASE_URL="https://demo.supabase.co"
+SUPABASE_PUBLISHABLE_KEY='sb_publishable_abc'
+export SUPABASE_PROFILES_TABLE=profiles # inline comment
+`);
+  assert.deepEqual(parsed, {
+    PORT: '3000',
+    SUPABASE_URL: 'https://demo.supabase.co',
+    SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_abc',
+    SUPABASE_PROFILES_TABLE: 'profiles'
+  });
+});
+
+test('server serves static files, /api/config, protects dotfiles, and proxies /api/rates', async () => {
   let shouldFail = false;
   const server = createServer({
+    env: {
+      SUPABASE_URL: 'https://env-test.supabase.co',
+      SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_env_key',
+      SUPABASE_CALCULATIONS_TABLE: 'calculations',
+      SUPABASE_PROFILES_TABLE: 'profiles'
+    },
     fetchRates: async () => {
       if (shouldFail) {
         throw new Error('Upstream unavailable');
@@ -147,6 +182,26 @@ test('server serves static files and proxies /api/rates', async () => {
     assert.equal(mjsRes.status, 200);
     assert.match(mjsRes.headers['content-type'], /application\/javascript/);
 
+    const supaMjsRes = await httpGet(port, '/supabase.mjs');
+    assert.equal(supaMjsRes.status, 200);
+    assert.match(supaMjsRes.headers['content-type'], /application\/javascript/);
+
+    // Dotfiles must never be served statically
+    const envFileRes = await httpGet(port, '/.env');
+    assert.equal(envFileRes.status, 403);
+    const gitFileRes = await httpGet(port, '/.git/config');
+    assert.equal(gitFileRes.status, 403);
+
+    // /api/config exposes public Supabase config from .env
+    const configRes = await httpGet(port, '/api/config');
+    assert.equal(configRes.status, 200);
+    assert.deepEqual(JSON.parse(configRes.body), {
+      supabaseUrl: 'https://env-test.supabase.co',
+      supabaseAnonKey: 'sb_publishable_env_key',
+      calculationsTable: 'calculations',
+      profilesTable: 'profiles'
+    });
+
     const apiRes = await httpGet(port, '/api/rates');
     assert.equal(apiRes.status, 200);
     const parsed = JSON.parse(apiRes.body);
@@ -164,4 +219,299 @@ test('server serves static files and proxies /api/rates', async () => {
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
+});
+
+test('supabase module builds calculation payload and validates config', async () => {
+  const converter = await import('../converter.mjs');
+  const supa = await import('../supabase.mjs');
+
+  const normalized = converter.normalizeCbuRates(SAMPLE_CBU_PAYLOAD);
+
+  assert.deepEqual(
+    supa.buildCalculationPayload(100, 'usd', normalized.currencies, 'user-123'),
+    {
+      amount: 100,
+      from_currency: 'USD',
+      result_uzs: 1280000,
+      user_id: 'user-123'
+    }
+  );
+
+  assert.deepEqual(
+    supa.buildCalculationPayload(15, 'JPY', normalized.currencies),
+    {
+      amount: 15,
+      from_currency: 'JPY',
+      result_uzs: 1248
+    }
+  );
+
+  assert.throws(() => supa.buildCalculationPayload(0, 'USD', normalized.currencies));
+  assert.throws(() => supa.buildCalculationPayload(-5, 'USD', normalized.currencies));
+
+  // Default empty/placeholder configs must fail validation with .env guidance
+  assert.throws(
+    () => supa.validateSupabaseConfig({ url: '', anonKey: '' }),
+    /SUPABASE_URL/
+  );
+  assert.throws(
+    () => supa.validateSupabaseConfig({ url: 'https://your-project-ref.supabase.co', anonKey: 'sb_publishable_your_key_here' }),
+    /SUPABASE_URL/
+  );
+  assert.throws(
+    () => supa.validateSupabaseConfig({ url: 'https://demo.supabase.co/', anonKey: 'sb_publishable_your_key_here' }),
+    /SUPABASE_PUBLISHABLE_KEY/
+  );
+
+  // loadSupabaseConfig loads runtime values from /api/config
+  const loaded = await supa.loadSupabaseConfig({
+    force: true,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        supabaseUrl: 'https://loaded-from-env.supabase.co/',
+        supabaseAnonKey: 'sb_publishable_loaded',
+        calculationsTable: 'calculations',
+        profilesTable: 'profiles'
+      })
+    })
+  });
+  assert.equal(loaded.url, 'https://loaded-from-env.supabase.co');
+  assert.equal(loaded.anonKey, 'sb_publishable_loaded');
+
+  assert.deepEqual(
+    supa.validateSupabaseConfig({
+      url: 'https://demo.supabase.co///',
+      anonKey: 'anon-secret-key',
+      table: 'calculations'
+    }),
+    {
+      url: 'https://demo.supabase.co',
+      anonKey: 'anon-secret-key',
+      table: 'calculations',
+      profilesTable: 'profiles'
+    }
+  );
+});
+
+test('supabase saveCalculation requires login and sends user_id when authenticated', async () => {
+  const supa = await import('../supabase.mjs');
+  const calls = [];
+  const session = {
+    access_token: 'user-jwt-token',
+    refresh_token: 'refresh-tok',
+    user: { id: 'user-uuid-1', email: 'ali@example.com' }
+  };
+
+  const payload = { amount: 100, from_currency: 'USD', result_uzs: 1280000 };
+
+  await assert.rejects(
+    () =>
+      supa.saveCalculation(payload, {
+        config: { url: 'https://demo.supabase.co', anonKey: 'sb_publishable_test_key', table: 'calculations' },
+        session: null
+      }),
+    /Avval tizimga kiring/
+  );
+
+  const mockFetchOk = async (url, init) => {
+    calls.push({ url, init });
+    return {
+      ok: true,
+      status: 201,
+      headers: { get: () => '' }
+    };
+  };
+
+  const saved = await supa.saveCalculation(payload, {
+    config: {
+      url: 'https://demo.supabase.co/',
+      anonKey: 'sb_publishable_test_key',
+      table: 'calculations'
+    },
+    session,
+    fetchImpl: mockFetchOk
+  });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://demo.supabase.co/rest/v1/calculations');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.headers.apikey, 'sb_publishable_test_key');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer user-jwt-token');
+  assert.equal(calls[0].init.headers.Prefer, 'return=minimal');
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    ...payload,
+    user_id: 'user-uuid-1'
+  });
+  assert.equal(saved.user_id, 'user-uuid-1');
+
+  const mockFetchErr = async () => ({
+    ok: false,
+    status: 401,
+    json: async () => ({
+      message: 'new row violates row-level security policy',
+      hint: 'Create an INSERT policy for authenticated role'
+    })
+  });
+
+  await assert.rejects(
+    () =>
+      supa.saveCalculation(payload, {
+        config: { url: 'https://demo.supabase.co', anonKey: 'sb_publishable_test_key', table: 'calculations' },
+        session,
+        fetchImpl: mockFetchErr
+      }),
+    /new row violates row-level security policy/
+  );
+});
+
+test('supabase auth and fetchUserCalculations work with email/password and order newest first', async () => {
+  const supa = await import('../supabase.mjs');
+  const calls = [];
+  const config = {
+    url: 'https://demo.supabase.co',
+    anonKey: 'sb_publishable_test_key',
+    table: 'calculations'
+  };
+
+  await assert.rejects(() => supa.signUpWithEmail('ali@example.com', '123456', { config }));
+  await assert.rejects(
+    () => supa.signUpWithEmail('bad-email', '123456', { config, data: { full_name: 'Ali Valiyev' } })
+  );
+  await assert.rejects(
+    () => supa.signUpWithEmail('ali@example.com', '123', { config, data: { full_name: 'Ali Valiyev' } })
+  );
+
+  const mockAuthFetch = async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith('/auth/v1/token?grant_type=password')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          access_token: 'jwt-abc',
+          refresh_token: 'ref-abc',
+          user: { id: 'u-1', email: 'ali@example.com' }
+        })
+      };
+    }
+    if (url.includes('/rest/v1/calculations')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [
+          {
+            id: 2,
+            amount: 50,
+            from_currency: 'EUR',
+            result_uzs: 672000,
+            user_id: 'u-1',
+            created_at: '2026-12-19T12:10:00Z'
+          }
+        ]
+      };
+    }
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+
+  const loginRes = await supa.signInWithEmail('ali@example.com', 'secret123', {
+    config,
+    fetchImpl: mockAuthFetch
+  });
+  assert.equal(loginRes.session.user.email, 'ali@example.com');
+  assert.equal(loginRes.session.access_token, 'jwt-abc');
+
+  const rows = await supa.fetchUserCalculations({
+    config,
+    session: loginRes.session,
+    fetchImpl: mockAuthFetch
+  });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].from_currency, 'EUR');
+
+  const listCall = calls.find((c) => c.url.includes('/rest/v1/calculations'));
+  assert.match(listCall.url, /user_id=eq\.u-1/);
+  assert.match(listCall.url, /order=created_at\.desc/);
+  assert.equal(listCall.init.headers.Authorization, 'Bearer jwt-abc');
+});
+
+test('supabase signUp sends full_name metadata and profiles read/update works', async () => {
+  const supa = await import('../supabase.mjs');
+  const calls = [];
+  const config = {
+    url: 'https://demo.supabase.co',
+    anonKey: 'sb_publishable_test_key',
+    table: 'calculations',
+    profilesTable: 'profiles'
+  };
+  const session = {
+    access_token: 'jwt-user-1',
+    refresh_token: 'ref-1',
+    user: { id: 'user-1', email: 'ali@example.com' }
+  };
+
+  const mockFetch = async (url, init) => {
+    calls.push({ url, init });
+    if (url.endsWith('/auth/v1/signup')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          access_token: 'jwt-user-1',
+          refresh_token: 'ref-1',
+          user: {
+            id: 'user-1',
+            email: 'ali@example.com',
+            user_metadata: { full_name: 'Ali Valiyev' }
+          }
+        })
+      };
+    }
+    if (url.includes('/rest/v1/profiles') && init.method === 'GET') {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: 'user-1', full_name: 'Ali Valiyev' }]
+      };
+    }
+    if (url.includes('/rest/v1/profiles') && init.method === 'PATCH') {
+      const body = JSON.parse(init.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => [{ id: 'user-1', full_name: body.full_name }]
+      };
+    }
+    return { ok: true, status: 200, json: async () => [] };
+  };
+
+  const signUpRes = await supa.signUpWithEmail('Ali@Example.com', 'secret123', {
+    config,
+    data: { full_name: 'Ali Valiyev' },
+    fetchImpl: mockFetch
+  });
+  assert.equal(signUpRes.session.user.id, 'user-1');
+
+  const signUpCall = calls.find((c) => c.url.endsWith('/auth/v1/signup'));
+  assert.deepEqual(JSON.parse(signUpCall.init.body), {
+    email: 'ali@example.com',
+    password: 'secret123',
+    data: { full_name: 'Ali Valiyev' }
+  });
+
+  const profile = await supa.fetchUserProfile({ config, session, fetchImpl: mockFetch });
+  assert.deepEqual(profile, { id: 'user-1', full_name: 'Ali Valiyev' });
+
+  const updated = await supa.updateUserProfile('Vali Aliyev', {
+    config,
+    session,
+    fetchImpl: mockFetch
+  });
+  assert.deepEqual(updated, { id: 'user-1', full_name: 'Vali Aliyev' });
+
+  const patchCall = calls.find((c) => c.init.method === 'PATCH');
+  assert.match(patchCall.url, /\/rest\/v1\/profiles\?id=eq\.user-1$/);
+  assert.equal(patchCall.init.headers.Authorization, 'Bearer jwt-user-1');
+  assert.deepEqual(JSON.parse(patchCall.init.body), { full_name: 'Vali Aliyev' });
 });
